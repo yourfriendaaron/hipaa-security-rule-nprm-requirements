@@ -12,13 +12,13 @@
   --existing:#4a5568; --existing-bg:#eceef1; --conditional:#6b21a8; --conditional-bg:#f2e8fb;
   --ambiguous:#b42318; --ambiguous-bg:#fbe9e7;
 }
-@media (prefers-color-scheme:dark){:root{
+:root[data-theme="dark"]{
   --bg:#0f1216; --panel:#171b21; --ink:#e7eaef; --muted:#9aa4b2; --line:#262c34;
   --accent:#5ea0ec; --accent-soft:#17293f; --chip:#212832; --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.35);
   --proposed:#7fb4f0; --proposed-bg:#12283f; --modification:#e3b64d; --modification-bg:#33280d;
   --existing:#b7c0cc; --existing-bg:#232a33; --conditional:#c79bef; --conditional-bg:#2a1c3c;
   --ambiguous:#f0a199; --ambiguous-bg:#3a1815;
-}}
+}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -38,6 +38,10 @@ h1{font-size:21px;margin:0 0 4px;letter-spacing:-.01em}
 select{font-size:13px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);max-width:100%}
 .clearbtn{font-size:13px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);cursor:pointer}
 .clearbtn:hover{background:var(--chip)}
+.exp{font-size:13px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);cursor:pointer}
+.exp:hover{background:var(--chip)}
+.themebtn{font-size:13px;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);cursor:pointer;white-space:nowrap}
+.themebtn:hover{background:var(--chip)}
 main{padding:18px 0 60px}
 .secgroup{margin:26px 0 8px}
 .sechead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--line);padding-bottom:6px;margin-bottom:12px}
@@ -66,11 +70,12 @@ main{padding:18px 0 60px}
 .details .k{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em}
 .quote{border-left:3px solid var(--line);padding:3px 0 3px 10px;color:var(--ink);font-style:italic;background:transparent}
 mark{background:#ffe58a;color:#000;border-radius:2px;padding:0 1px}
-@media (prefers-color-scheme:dark){mark{background:#7a5c00;color:#fff}}
+:root[data-theme="dark"] mark{background:#7a5c00;color:#fff}
 .empty{text-align:center;color:var(--muted);padding:60px 20px}
 footer{border-top:1px solid var(--line);padding:18px 0;color:var(--muted);font-size:12.5px}
 kbd{font-family:ui-monospace,monospace;font-size:11px;background:var(--chip);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
 </style>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('hipaa-theme')||'light';}catch(e){document.documentElement.dataset.theme='light';}</script>
 </head>
 <body>
 <header><div class="wrap">
@@ -83,6 +88,9 @@ kbd{font-family:ui-monospace,monospace;font-size:11px;background:var(--chip);bor
   <div class="searchrow">
     <input id="q" type="search" placeholder="Search requirements, quotes, citations, deadlines…  (press /)" autocomplete="off">
     <span class="count" id="count"></span>
+    <button class="themebtn" id="theme" title="Toggle light / dark mode">🌙 Dark</button>
+    <button class="exp" id="expCsv" title="Export the current filtered results to CSV">⬇ CSV</button>
+    <button class="exp" id="expJson" title="Export the current filtered results to JSON">⬇ JSON</button>
   </div>
   <div class="facets">
     <select id="fSection"></select>
@@ -192,6 +200,35 @@ $('#fParty').addEventListener('change',e=>{state.party=e.target.value;render();}
 $('#fDeadline').addEventListener('change',e=>{state.deadline=e.target.value;render();});
 $('#clear').addEventListener('click',()=>{Object.keys(state).forEach(k=>state[k]='');['#q','#fSection','#fStatus','#fDomain','#fParty','#fDeadline'].forEach(s=>$(s).value='');render();});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus();}});
+
+// light / dark theme toggle (default light; choice persisted)
+function syncTheme(){const dark=document.documentElement.dataset.theme==='dark';$('#theme').textContent=dark?'☀️ Light':'🌙 Dark';}
+$('#theme').addEventListener('click',()=>{
+  const dark=document.documentElement.dataset.theme==='dark';
+  document.documentElement.dataset.theme=dark?'light':'dark';
+  try{localStorage.setItem('hipaa-theme',document.documentElement.dataset.theme);}catch(e){}
+  syncTheme();
+});
+syncTheme();
+
+// export the CURRENT filtered + sorted result set
+function filtered(){return DATA.filter(match).sort((a,b)=>a.skey-b.skey||a.id.localeCompare(b.id));}
+function download(name,text,type){
+  const url=URL.createObjectURL(new Blob([text],{type}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+const EXPCOLS=['id','status','cite','section','section_name','standard','standard_name','domain','party','requirement','trigger','deadline','exceptions','documentation','quote','notes','source'];
+function csvCell(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';}
+$('#expCsv').addEventListener('click',()=>{
+  const rows=filtered();
+  const csv=[EXPCOLS.join(',')].concat(rows.map(d=>EXPCOLS.map(c=>csvCell(d[c])).join(','))).join('\r\n');
+  download('hipaa-nprm-requirements-'+rows.length+'.csv','﻿'+csv,'text/csv;charset=utf-8');
+});
+$('#expJson').addEventListener('click',()=>{
+  const rows=filtered().map(d=>{const o={};EXPCOLS.forEach(c=>o[c]=d[c]);return o;});
+  download('hipaa-nprm-requirements-'+rows.length+'.json',JSON.stringify(rows,null,2),'application/json');
+});
 render();
 </script>
 </body>
